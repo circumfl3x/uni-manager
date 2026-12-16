@@ -25,6 +25,12 @@ set(PROJECT_SOURCES
     
     src/ui/MainWindow.cpp
     src/ui/MainWindow.h
+
+    src/logic/DataGenerator.cpp
+    src/logic/DataGenerator.h 
+
+    src/io/CsvManager.cpp
+    src/io/CsvManager.h 
 )
 
 add_executable(${PROJECT_NAME} ${PROJECT_SOURCES})

@@ -8,9 +8,10 @@ DistributionManager::DistributionManager() {
     
     m_applicants.append(Applicant("Иван Иванов", "Казахстан", 300));
     m_applicants.append(Applicant("Анна Смирнова", "Беларусь", 295));
+    m_applicants.append(Applicant("Биннадий Аристархович", "Курляндия", 200, true));
     m_applicants.append(Applicant("Пол Кагаме", "Руанда", 285));
     m_applicants.append(Applicant("Алёна Коптева", "Россия", 260));
-    m_applicants.append(Applicant("Алексей Смирнов", "Беларусь", 299));
+    m_applicants.append(Applicant("Алексей Смирнов", "Беларусь", 299, true));
 }
 
 
@@ -30,40 +31,86 @@ const QVector<University>& DistributionManager::getUniversities() const {
     return m_universities;
 }
 
+QVector<Applicant>& DistributionManager::getApplicantsMutable() {
+    return m_applicants;
+}
+
+void DistributionManager::addApplicants(const QVector<Applicant>& apps) {
+    m_applicants.append(apps);
+}
+
+void DistributionManager::clearUniversities() {
+    m_universities.clear();
+}
+
 QVector<QPair<QString, QString>> DistributionManager::runDistribution() {
     for (auto& uni : m_universities) {
         uni.reset();
     }
 
-    QVector<Applicant> sortedApplicants = m_applicants;
-    std::sort(sortedApplicants.begin(), sortedApplicants.end(), 
+    // Разделяем олимпиадников и обычных
+    QVector<Applicant> olympiadApps;
+    QVector<Applicant> regularApps;
+
+    for (const auto& app : m_applicants) {
+        if (app.isOlympiadWinner()) {
+            olympiadApps.append(app);
+        } else {
+            regularApps.append(app);
+        }
+    }
+
+    // Сортируем обычных по баллу (стабильная сортировка)
+    std::sort(regularApps.begin(), regularApps.end(), 
         [](const Applicant& a, const Applicant& b) {
-            return a.getScore() > b.getScore();
+            if (a.getScore() != b.getScore())
+                return a.getScore() > b.getScore();
+            return a.getName() < b.getName();
         }
     );
 
     QVector<QPair<QString, QString>> results;
 
-    for (const auto& app : sortedApplicants) {
+    // Сначала распределяем олимпиадников (вне конкурса)
+    for (const auto& app : olympiadApps) {
         bool isEnrolled = false;
+        QString fullName = app.getName() + " (" + app.getCountry() + ") [БВИ]";
 
         for (auto& uni : m_universities) {
-            if (uni.isPassing(app.getScore()) && uni.hasSpace()) {
+            if (uni.hasSpace()) { // Игнорируем проходной балл!
                 uni.enrollStudent();
-                results.append({app.getName(), uni.getName()});
+                results.append({fullName, uni.getName()});
                 isEnrolled = true;
                 break;
             }
         }
 
         if (!isEnrolled) {
-            results.append({app.getName(), "Не зачислен"});
+            results.append({fullName, "Не зачислен"});
+        }
+    }
+
+    // Потом распределяем обычных
+    for (const auto& app : regularApps) {
+        bool isEnrolled = false;
+        QString fullName = app.getName() + " (" + app.getCountry() + ")";
+
+        for (auto& uni : m_universities) {
+            if (uni.isPassing(app.getScore()) && uni.hasSpace()) {
+                uni.enrollStudent();
+                results.append({fullName, uni.getName()});
+                isEnrolled = true;
+                break;
+            }
+        }
+
+        if (!isEnrolled) {
+            results.append({fullName, "Не зачислен"});
         }
     }
 
     return results;
 }
-
 // реализация изменения приоритета кнопками
 void DistributionManager::moveUniversityUp(int index) {
     if (index > 0 && index < m_universities.size()) {

@@ -7,6 +7,7 @@
 #include <QLabel>
 #include "logic/DistributionManager.h"
 #include <QSpinBox>
+#include <QCheckBox>
 
 class MainWindow : public QMainWindow {
     Q_OBJECT 
@@ -22,6 +23,16 @@ private slots:
     void onAddUniversityClicked();
     void onMoveUpClicked();
     void onMoveDownClicked();
+    void onGenerateClicked(); 
+    void onApplicantCellChanged(int row, int column);
+    
+    void onExportApplicantsClicked();
+    void onImportApplicantsClicked();
+    void onExportUniversitiesClicked();
+    void onImportUniversitiesClicked();
+
+    void onExitClicked();
+
 
 private:
     void setupUi();
@@ -33,10 +44,19 @@ private:
     QLineEdit *m_nameEdit;
     QLineEdit *m_countryEdit;
     QLineEdit *m_scoreEdit;
+    QCheckBox *m_olympiadCheck;
+
+    QPushButton *m_exitButton;
     
     QPushButton *m_addButton;
     QPushButton *m_clearButton;
     QPushButton *m_distributeButton;
+    QPushButton *m_generateButton;
+    
+    QPushButton *m_exportAppBtn;
+    QPushButton *m_importAppBtn;
+    QPushButton *m_exportUniBtn;
+    QPushButton *m_importUniBtn;
 
     QTableWidget *m_applicantsTable;
     QTableWidget *m_universitiesTable;

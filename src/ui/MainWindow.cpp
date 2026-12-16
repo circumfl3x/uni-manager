@@ -5,6 +5,10 @@
 #include <QMessageBox>
 #include <QGroupBox>
 #include <QFormLayout>
+#include <QInputDialog>
+#include "logic/DataGenerator.h"
+#include "io/CsvManager.h"
+#include <QFileDialog>
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setupUi();
@@ -23,6 +27,18 @@ void MainWindow::setupUi() {
 
     // left
     QVBoxLayout *leftLayout = new QVBoxLayout();
+    // Кнопка выхода
+    m_exitButton = new QPushButton("Выход");
+    m_exitButton->setStyleSheet("background-color: #F44336; color: white; font-weight: bold; padding: 2px;");
+    m_exitButton->setMaximumWidth(100); 
+    leftLayout->addWidget(m_exitButton);
+
+    QHBoxLayout *fileAppLayout = new QHBoxLayout();
+    m_importAppBtn = new QPushButton("Импорт");
+    m_exportAppBtn = new QPushButton("Экспорт");
+    fileAppLayout->addWidget(m_importAppBtn);
+    fileAppLayout->addWidget(m_exportAppBtn);
+    leftLayout->addLayout(fileAppLayout);
 
     QGroupBox *inputGroup = new QGroupBox("Добавить абитуриента");
     QFormLayout *formLayout = new QFormLayout(inputGroup);
@@ -30,10 +46,12 @@ void MainWindow::setupUi() {
     m_nameEdit = new QLineEdit();
     m_countryEdit = new QLineEdit();
     m_scoreEdit = new QLineEdit();
+    m_olympiadCheck = new QCheckBox("Олимпиадник (БВИ)");
     
     formLayout->addRow("ФИО:", m_nameEdit);
     formLayout->addRow("Страна:", m_countryEdit);
     formLayout->addRow("Балл:", m_scoreEdit);
+    formLayout->addRow("", m_olympiadCheck);
 
     m_addButton = new QPushButton("Добавить в список");
     m_addButton->setStyleSheet("background-color: #4CAF50; color: white; font-weight: bold;");
@@ -41,17 +59,32 @@ void MainWindow::setupUi() {
 
     leftLayout->addWidget(inputGroup);
 
+
     leftLayout->addWidget(new QLabel("Список абитуриентов:"));
-    m_applicantsTable = new QTableWidget(0, 3);
-    m_applicantsTable->setHorizontalHeaderLabels({"ФИО", "Страна", "Балл"});
+    m_applicantsTable = new QTableWidget(0, 4);
+    m_applicantsTable->setHorizontalHeaderLabels({"ФИО", "Страна", "Балл", "БВИ"});
     m_applicantsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    m_applicantsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_applicantsTable->setEditTriggers(QAbstractItemView::DoubleClicked);
     leftLayout->addWidget(m_applicantsTable);
 
     m_clearButton = new QPushButton("Очистить список");
     leftLayout->addWidget(m_clearButton);
 
+    m_generateButton = new QPushButton("Сгенерировать абитуриентов");
+    m_generateButton->setStyleSheet("background-color: #9C27B0; color: white; font-weight: bold;");
+    leftLayout->addWidget(m_generateButton);
+
+    // right
     QVBoxLayout *rightLayout = new QVBoxLayout();
+
+    rightLayout->addSpacing(28);
+    
+    QHBoxLayout *fileUniLayout = new QHBoxLayout();
+    m_importUniBtn = new QPushButton("Импорт вузов");
+    m_exportUniBtn = new QPushButton("Экспорт вузов");
+    fileUniLayout->addWidget(m_importUniBtn);
+    fileUniLayout->addWidget(m_exportUniBtn);
+    rightLayout->addLayout(fileUniLayout);
 
     QGroupBox *uniInputGroup = new QGroupBox("Добавить университет");
     QFormLayout *uniFormLayout = new QFormLayout(uniInputGroup);
@@ -77,7 +110,7 @@ void MainWindow::setupUi() {
 
     rightLayout->addWidget(new QLabel("Университеты (в порядке приоритета):"));
     m_universitiesTable = new QTableWidget(0, 4);
-    m_universitiesTable->setHorizontalHeaderLabels({"Приоритет", "Вуз", "Проходной балл", "Мест"});
+    m_universitiesTable->setHorizontalHeaderLabels({"Приоритет", "Вуз", "Проходной балл", "Занято / Мест"});
     m_universitiesTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_universitiesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     rightLayout->addWidget(m_universitiesTable);
@@ -110,12 +143,22 @@ void MainWindow::setupUi() {
     connect(m_addUniButton, &QPushButton::clicked, this, &MainWindow::onAddUniversityClicked);
     connect(m_upButton, &QPushButton::clicked, this, &MainWindow::onMoveUpClicked);
     connect(m_downButton, &QPushButton::clicked, this, &MainWindow::onMoveDownClicked);
+    connect(m_applicantsTable, &QTableWidget::cellChanged, this, &MainWindow::onApplicantCellChanged); 
+    connect(m_generateButton, &QPushButton::clicked, this, &MainWindow::onGenerateClicked);
+    connect(m_exportAppBtn, &QPushButton::clicked, this, &MainWindow::onExportApplicantsClicked);
+    connect(m_importAppBtn, &QPushButton::clicked, this, &MainWindow::onImportApplicantsClicked);
+    connect(m_exportUniBtn, &QPushButton::clicked, this, &MainWindow::onExportUniversitiesClicked);
+    connect(m_importUniBtn, &QPushButton::clicked, this, &MainWindow::onImportUniversitiesClicked);
+    connect(m_exitButton, &QPushButton::clicked, this, &MainWindow::onExitClicked);
+
 }
 
 void MainWindow::onAddApplicantClicked() {
     QString name = m_nameEdit->text().trimmed();
     QString country = m_countryEdit->text().trimmed();
     QString scoreStr = m_scoreEdit->text().trimmed();
+    bool isOlympiad = m_olympiadCheck->isChecked();
+
 
     if (name.isEmpty() || country.isEmpty() || scoreStr.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Заполните все поля");
@@ -134,19 +177,25 @@ void MainWindow::onAddApplicantClicked() {
     m_nameEdit->clear();
     m_countryEdit->clear();
     m_scoreEdit->clear();
+    m_olympiadCheck->setChecked(false);
 
     updateApplicantsTable();
 }
 
 void MainWindow::updateApplicantsTable() {
+    m_applicantsTable->blockSignals(true);
     const auto& apps = m_manager.getApplicants();
     m_applicantsTable->setRowCount(apps.size());
+    
 
     for (int i = 0; i < apps.size(); ++i) {
         m_applicantsTable->setItem(i, 0, new QTableWidgetItem(apps[i].getName()));
         m_applicantsTable->setItem(i, 1, new QTableWidgetItem(apps[i].getCountry()));
         m_applicantsTable->setItem(i, 2, new QTableWidgetItem(QString::number(apps[i].getScore())));
+        m_applicantsTable->setItem(i, 3, new QTableWidgetItem(apps[i].isOlympiadWinner() ? "Да" : "Нет")); // Добавить
     }
+
+    m_applicantsTable->blockSignals(false); // Разблокируем сигналы
 }
 
 void MainWindow::updateUniversitiesTable() {
@@ -157,7 +206,8 @@ void MainWindow::updateUniversitiesTable() {
         m_universitiesTable->setItem(i, 0, new QTableWidgetItem(QString::number(i + 1)));
         m_universitiesTable->setItem(i, 1, new QTableWidgetItem(unis[i].getName()));
         m_universitiesTable->setItem(i, 2, new QTableWidgetItem(QString::number(unis[i].getPassingScore())));
-        m_universitiesTable->setItem(i, 3, new QTableWidgetItem(QString::number(unis[i].getSeats())));
+        QString seatsInfo = QString::number(unis[i].getEnrolled()) + " / " + QString::number(unis[i].getSeats());
+        m_universitiesTable->setItem(i, 3, new QTableWidgetItem(seatsInfo));
     }
 }
 
@@ -252,4 +302,114 @@ void MainWindow::onMoveDownClicked() {
     updateUniversitiesTable();
     
     m_universitiesTable->selectRow(currentRow + 1);
+}
+
+void MainWindow::onApplicantCellChanged(int row, int column) {
+    if (column == 3) return; // БВИ редактируется отдельно
+    
+    auto& apps = m_manager.getApplicantsMutable();
+    if (row < 0 || row >= apps.size()) return;
+    
+    QTableWidgetItem* item = m_applicantsTable->item(row, column);
+    if (!item) return;
+    
+    QString value = item->text().trimmed();
+    
+    if (column == 0) {
+        apps[row].setName(value);
+    } else if (column == 1) {
+        apps[row].setCountry(value);
+    } else if (column == 2) {
+        bool ok;
+        int score = value.toInt(&ok);
+        if (!ok || score < 0 || score > 300) {
+            QMessageBox::warning(this, "Ошибка", "Балл должен быть числом от 0 до 300");
+            item->setText(QString::number(apps[row].getScore()));
+            return;
+        }
+        apps[row].setScore(score);
+    }
+}
+
+void MainWindow::onGenerateClicked() {
+    bool ok;
+    int count = QInputDialog::getInt(this, "Генерация данных", 
+                                     "Сколько абитуриентов сгенерировать?", 
+                                     50, 1, 10000, 1, &ok);
+    if (!ok) return;
+
+    auto generatedApps = DataGenerator::generate(count);
+    m_manager.addApplicants(generatedApps);
+
+    updateApplicantsTable();
+}
+
+void MainWindow::onExportApplicantsClicked() {
+    QString filePath = QFileDialog::getSaveFileName(this, "Экспорт абитуриентов", 
+                                                    "applicants.csv", "CSV Files (*.csv)");
+    if (filePath.isEmpty()) return;
+
+    if (CsvManager::exportApplicants(m_manager.getApplicants(), filePath)) {
+        QMessageBox::information(this, "Успех", "Абитуриенты успешно экспортированы!");
+    } else {
+        QMessageBox::critical(this, "Ошибка", "Не удалось сохранить файл.");
+    }
+}
+
+void MainWindow::onImportApplicantsClicked() {
+    QString filePath = QFileDialog::getOpenFileName(this, "Импорт абитуриентов", 
+                                                    "", "CSV Files (*.csv)");
+    if (filePath.isEmpty()) return;
+
+    QString errorMsg;
+    auto importedApps = CsvManager::importApplicants(filePath, errorMsg);
+    
+    if (!errorMsg.isEmpty()) {
+        QMessageBox::critical(this, "Ошибка импорта", errorMsg);
+        return;
+    }
+
+    m_manager.addApplicants(importedApps);
+    updateApplicantsTable();
+    QMessageBox::information(this, "Успех", QString("Импортировано %1 абитуриентов.").arg(importedApps.size()));
+}
+
+void MainWindow::onExportUniversitiesClicked() {
+    QString filePath = QFileDialog::getSaveFileName(this, "Экспорт университетов", 
+                                                    "universities.csv", "CSV Files (*.csv)");
+    if (filePath.isEmpty()) return;
+
+    if (CsvManager::exportUniversities(m_manager.getUniversities(), filePath)) {
+        QMessageBox::information(this, "Успех", "Университеты успешно экспортированы!");
+    } else {
+        QMessageBox::critical(this, "Ошибка", "Не удалось сохранить файл.");
+    }
+}
+
+void MainWindow::onImportUniversitiesClicked() {
+    QString filePath = QFileDialog::getOpenFileName(this, "Импорт университетов", 
+                                                    "", "CSV Files (*.csv)");
+    if (filePath.isEmpty()) return;
+
+    QString errorMsg;
+    auto importedUnis = CsvManager::importUniversities(filePath, errorMsg);
+    
+    if (!errorMsg.isEmpty()) {
+        QMessageBox::critical(this, "Ошибка импорта", errorMsg);
+        return;
+    }
+
+    m_manager.clearUniversities();
+    
+    // Используем существующий метод, добавляя в конец списка
+    for (const auto& uni : importedUnis) {
+        m_manager.insertUniversity(m_manager.getUniversities().size(), uni);
+    }
+    
+    updateUniversitiesTable();
+    QMessageBox::information(this, "Успех", QString("Импортировано %1 вузов.").arg(importedUnis.size()));
+}
+
+void MainWindow::onExitClicked() {
+    this->close();
 }

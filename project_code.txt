@@ -1,0 +1,605 @@
+==> ./src/models/University.h <==
+#pragma once
+
+#include <QString>
+
+class University {
+public:
+
+    University(const QString& name, int passingScore, int seats);
+
+    
+    QString getName() const;
+    int getPassingScore() const;
+    int getSeats() const;
+    int getEnrolled() const; 
+
+    bool isPassing(int applicantScore) const; 
+    bool hasSpace() const;
+    
+    void enrollStudent(); 
+    void reset();
+
+private:
+    QString m_name;
+    int m_passingScore;
+    int m_seats;
+    int m_enrolled = 0;
+};
+==> ./src/models/Applicant.cpp <==
+#include "Applicant.h"
+
+Applicant::Applicant(const QString& name, const QString& country, int score)
+    : m_name(name), m_country(country), m_score(score) {
+}
+
+QString Applicant::getName() const {
+    return m_name;
+}
+
+QString Applicant::getCountry() const {
+    return m_country;
+}
+
+int Applicant::getScore() const {
+    return m_score;
+}
+
+void Applicant::setName(const QString& name) {
+    m_name = name;
+}
+
+void Applicant::setCountry(const QString& country) {
+    m_country = country;
+}
+
+void Applicant::setScore(int score) {
+    m_score = score;
+}
+==> ./src/models/Applicant.h <==
+#pragma once
+
+#include <QString>
+
+class Applicant {
+public:
+    
+    Applicant() = default;
+    Applicant(const QString& name, const QString& country, int score);
+
+    
+    QString getName() const;
+    QString getCountry() const;
+    int getScore() const;
+
+    void setName(const QString& name);
+    void setCountry(const QString& country);
+    void setScore(int score);
+
+private:
+    QString m_name;
+    QString m_country;
+    int m_score = 0;
+};
+==> ./src/models/University.cpp <==
+#include "University.h"
+
+University::University(const QString& name, int passingScore, int seats)
+    : m_name(name), m_passingScore(passingScore), m_seats(seats) {
+}
+
+QString University::getName() const {
+    return m_name;
+}
+
+int University::getPassingScore() const {
+    return m_passingScore;
+}
+
+int University::getSeats() const {
+    return m_seats;
+}
+
+int University::getEnrolled() const {
+    return m_enrolled;
+}
+
+bool University::isPassing(int applicantScore) const {
+    return applicantScore >= m_passingScore;
+}
+
+bool University::hasSpace() const {
+    return m_enrolled < m_seats;
+}
+
+void University::enrollStudent() {
+    if (hasSpace()) {
+        m_enrolled++;
+    }
+}
+
+void University::reset() {
+    m_enrolled = 0;
+}
+==> ./src/main.cpp <==
+#include <QApplication>
+#include "ui/MainWindow.h"
+
+int main(int argc, char *argv[]) {
+    QApplication app(argc, argv);
+    
+    QFont font = app.font();
+    font.setPointSize(10);
+    app.setFont(font);
+
+    MainWindow window;
+    window.show();
+
+    return app.exec();
+}
+==> ./src/ui/MainWindow.h <==
+#pragma once
+
+#include <QMainWindow>
+#include <QLineEdit>
+#include <QTableWidget>
+#include <QPushButton>
+#include <QLabel>
+#include "logic/DistributionManager.h"
+#include <QSpinBox>
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT 
+
+public:
+    MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() = default;
+
+private slots:
+    void onAddApplicantClicked();
+    void onClearClicked();
+    void onDistributeClicked();
+    void onAddUniversityClicked();
+    void onMoveUpClicked();
+    void onMoveDownClicked();
+
+private:
+    void setupUi();
+    void updateApplicantsTable();
+    void updateUniversitiesTable();
+
+    DistributionManager m_manager;
+
+    QLineEdit *m_nameEdit;
+    QLineEdit *m_countryEdit;
+    QLineEdit *m_scoreEdit;
+    
+    QPushButton *m_addButton;
+    QPushButton *m_clearButton;
+    QPushButton *m_distributeButton;
+
+    QTableWidget *m_applicantsTable;
+    QTableWidget *m_universitiesTable;
+    QTableWidget *m_resultsTable;
+
+    QLineEdit *m_uniNameEdit;
+    QLineEdit *m_uniScoreEdit;
+    QLineEdit *m_uniSeatsEdit;
+    QPushButton *m_addUniButton;
+
+    QPushButton *m_upButton;
+    QPushButton *m_downButton;
+
+    QSpinBox *m_uniPrioSpinBox;
+};
+==> ./src/ui/MainWindow.cpp <==
+#include "MainWindow.h"
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QMessageBox>
+#include <QGroupBox>
+#include <QFormLayout>
+
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
+    setupUi();
+    updateUniversitiesTable(); 
+    updateApplicantsTable();
+}
+
+void MainWindow::setupUi() {
+    setWindowTitle("Распределение абитуриентов");
+    resize(1100, 700); 
+
+    QWidget *centralWidget = new QWidget(this);
+    setCentralWidget(centralWidget);
+
+    QHBoxLayout *mainLayout = new QHBoxLayout(centralWidget);
+
+    // left
+    QVBoxLayout *leftLayout = new QVBoxLayout();
+
+    QGroupBox *inputGroup = new QGroupBox("Добавить абитуриента");
+    QFormLayout *formLayout = new QFormLayout(inputGroup);
+    
+    m_nameEdit = new QLineEdit();
+    m_countryEdit = new QLineEdit();
+    m_scoreEdit = new QLineEdit();
+    
+    formLayout->addRow("ФИО:", m_nameEdit);
+    formLayout->addRow("Страна:", m_countryEdit);
+    formLayout->addRow("Балл:", m_scoreEdit);
+
+    m_addButton = new QPushButton("Добавить в список");
+    m_addButton->setStyleSheet("background-color: #4CAF50; color: white; font-weight: bold;");
+    formLayout->addRow(m_addButton);
+
+    leftLayout->addWidget(inputGroup);
+
+    leftLayout->addWidget(new QLabel("Список абитуриентов:"));
+    m_applicantsTable = new QTableWidget(0, 3);
+    m_applicantsTable->setHorizontalHeaderLabels({"ФИО", "Страна", "Балл"});
+    m_applicantsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_applicantsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    leftLayout->addWidget(m_applicantsTable);
+
+    m_clearButton = new QPushButton("Очистить список");
+    leftLayout->addWidget(m_clearButton);
+
+    QVBoxLayout *rightLayout = new QVBoxLayout();
+
+    QGroupBox *uniInputGroup = new QGroupBox("Добавить университет");
+    QFormLayout *uniFormLayout = new QFormLayout(uniInputGroup);
+    
+    m_uniNameEdit = new QLineEdit();
+    m_uniScoreEdit = new QLineEdit();
+    m_uniSeatsEdit = new QLineEdit();
+
+    m_uniPrioSpinBox = new QSpinBox();
+    m_uniPrioSpinBox->setMinimum(1);
+    m_uniPrioSpinBox->setMaximum(99);
+    
+    uniFormLayout->addRow("Название:", m_uniNameEdit);
+    uniFormLayout->addRow("Проходной балл:", m_uniScoreEdit);
+    uniFormLayout->addRow("Кол-во мест:", m_uniSeatsEdit);
+    uniFormLayout->addRow("Приоритет (от 1):", m_uniPrioSpinBox); 
+    
+    m_addUniButton = new QPushButton("Добавить вуз"); 
+    m_addUniButton->setStyleSheet("background-color: #FF9800; color: white; font-weight: bold;");
+    uniFormLayout->addRow(m_addUniButton);
+
+    rightLayout->addWidget(uniInputGroup);
+
+    rightLayout->addWidget(new QLabel("Университеты (в порядке приоритета):"));
+    m_universitiesTable = new QTableWidget(0, 4);
+    m_universitiesTable->setHorizontalHeaderLabels({"Приоритет", "Вуз", "Проходной балл", "Мест"});
+    m_universitiesTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_universitiesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    rightLayout->addWidget(m_universitiesTable);
+
+    // кнопки изменения приоритета
+    QHBoxLayout *prioButtonsLayout = new QHBoxLayout();
+    m_upButton = new QPushButton("Приоритет выше");
+    m_downButton = new QPushButton("Приоритет ниже");
+    prioButtonsLayout->addWidget(m_upButton);
+    prioButtonsLayout->addWidget(m_downButton);
+    rightLayout->addLayout(prioButtonsLayout);
+
+    m_distributeButton = new QPushButton("РАСПРЕДЕЛИТЬ СТУДЕНТОВ");
+    m_distributeButton->setStyleSheet("background-color: #2196F3; color: white; font-weight: bold; padding: 10px; font-size: 14px;");
+    rightLayout->addWidget(m_distributeButton);
+
+    rightLayout->addWidget(new QLabel("Результаты распределения:"));
+    m_resultsTable = new QTableWidget(0, 2);
+    m_resultsTable->setHorizontalHeaderLabels({"Абитуриент", "Куда зачислен"});
+    m_resultsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_resultsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    rightLayout->addWidget(m_resultsTable);
+
+    mainLayout->addLayout(leftLayout, 1);
+    mainLayout->addLayout(rightLayout, 1);
+
+    connect(m_addButton, &QPushButton::clicked, this, &MainWindow::onAddApplicantClicked);
+    connect(m_clearButton, &QPushButton::clicked, this, &MainWindow::onClearClicked);
+    connect(m_distributeButton, &QPushButton::clicked, this, &MainWindow::onDistributeClicked);
+    connect(m_addUniButton, &QPushButton::clicked, this, &MainWindow::onAddUniversityClicked);
+    connect(m_upButton, &QPushButton::clicked, this, &MainWindow::onMoveUpClicked);
+    connect(m_downButton, &QPushButton::clicked, this, &MainWindow::onMoveDownClicked);
+}
+
+void MainWindow::onAddApplicantClicked() {
+    QString name = m_nameEdit->text().trimmed();
+    QString country = m_countryEdit->text().trimmed();
+    QString scoreStr = m_scoreEdit->text().trimmed();
+
+    if (name.isEmpty() || country.isEmpty() || scoreStr.isEmpty()) {
+        QMessageBox::warning(this, "Ошибка", "Заполните все поля");
+        return;
+    }
+
+    bool ok;
+    int score = scoreStr.toInt(&ok);
+    if (!ok || score < 0 || score > 300) { // макс балл 300
+        QMessageBox::warning(this, "Ошибка", "Балл должен быть числом от 0 до 300");
+        return;
+    }
+
+    m_manager.addApplicant(Applicant(name, country, score));
+    
+    m_nameEdit->clear();
+    m_countryEdit->clear();
+    m_scoreEdit->clear();
+
+    updateApplicantsTable();
+}
+
+void MainWindow::updateApplicantsTable() {
+    const auto& apps = m_manager.getApplicants();
+    m_applicantsTable->setRowCount(apps.size());
+
+    for (int i = 0; i < apps.size(); ++i) {
+        m_applicantsTable->setItem(i, 0, new QTableWidgetItem(apps[i].getName()));
+        m_applicantsTable->setItem(i, 1, new QTableWidgetItem(apps[i].getCountry()));
+        m_applicantsTable->setItem(i, 2, new QTableWidgetItem(QString::number(apps[i].getScore())));
+    }
+}
+
+void MainWindow::updateUniversitiesTable() {
+    const auto& unis = m_manager.getUniversities();
+    m_universitiesTable->setRowCount(unis.size());
+
+    for (int i = 0; i < unis.size(); ++i) {
+        m_universitiesTable->setItem(i, 0, new QTableWidgetItem(QString::number(i + 1)));
+        m_universitiesTable->setItem(i, 1, new QTableWidgetItem(unis[i].getName()));
+        m_universitiesTable->setItem(i, 2, new QTableWidgetItem(QString::number(unis[i].getPassingScore())));
+        m_universitiesTable->setItem(i, 3, new QTableWidgetItem(QString::number(unis[i].getSeats())));
+    }
+}
+
+void MainWindow::onClearClicked() {
+    m_manager.clearApplicants();
+    updateApplicantsTable();
+    m_resultsTable->setRowCount(0);
+}
+
+void MainWindow::onDistributeClicked() {
+    if (m_manager.getApplicants().isEmpty()) {
+        QMessageBox::information(this, "Пусто", "Добавьте хотя бы одного абитуриента.");
+        return;
+    }
+
+    auto results = m_manager.runDistribution();
+
+    m_resultsTable->setRowCount(results.size());
+    for (int i = 0; i < results.size(); ++i) {
+        m_resultsTable->setItem(i, 0, new QTableWidgetItem(results[i].first));
+        
+        QTableWidgetItem *resultItem = new QTableWidgetItem(results[i].second);
+
+        if (results[i].second == "Не зачислен") {
+            resultItem->setForeground(QBrush(Qt::red));
+        } else {
+            resultItem->setForeground(QBrush(Qt::darkGreen));
+        }
+        m_resultsTable->setItem(i, 1, resultItem);
+    }
+}
+
+void MainWindow::onAddUniversityClicked() {
+    QString name = m_uniNameEdit->text().trimmed();
+    QString scoreStr = m_uniScoreEdit->text().trimmed();
+    QString seatsStr = m_uniSeatsEdit->text().trimmed();
+    int priority = m_uniPrioSpinBox->value();
+
+    if (name.isEmpty() || scoreStr.isEmpty() || seatsStr.isEmpty()) {
+        QMessageBox::warning(this, "Ошибка", "Необходимо заполнить все поля");
+        return;
+    }
+
+    bool okScore, okSeats;
+    int score = scoreStr.toInt(&okScore);
+    int seats = seatsStr.toInt(&okSeats);
+
+    if (!okScore || score < 0 || score > 300) {
+        QMessageBox::warning(this, "Ошибка", "Проходной балл должен быть числом от 0 до 300");
+        return;
+    }
+    
+    if (!okSeats || seats <= 0) {
+        QMessageBox::warning(this, "Ошибка", "Количество мест должно быть больше нуля");
+        return;
+    }
+
+    m_manager.insertUniversity(priority - 1, University(name, score, seats));
+    
+    m_uniNameEdit->clear();
+    m_uniScoreEdit->clear();
+    m_uniSeatsEdit->clear();
+    
+    m_uniPrioSpinBox->setValue(m_manager.getUniversities().size() + 1); 
+    
+    updateUniversitiesTable();
+}
+
+void MainWindow::onMoveUpClicked() {
+    int currentRow = m_universitiesTable->currentRow();
+    if (currentRow <= 0) {
+        QMessageBox::information(this, "Внимание", "Выбран вуз с самым высоким приоритетом");
+        return;
+    }
+    
+    m_manager.moveUniversityUp(currentRow);
+    updateUniversitiesTable();
+    
+    // Возвращаем выделение на ту же строку, чтобы можно было нажимать дальше
+    m_universitiesTable->selectRow(currentRow - 1); 
+}
+
+void MainWindow::onMoveDownClicked() {
+    int currentRow = m_universitiesTable->currentRow();
+    // Проверяем, что выбрана не последняя строка и вообще что-то выбрано
+    if (currentRow < 0 || currentRow >= m_manager.getUniversities().size() - 1) {
+        QMessageBox::information(this, "Внимание", "Выбран вуз с самым низким приоритетом");
+        return;
+    }
+    
+    m_manager.moveUniversityDown(currentRow);
+    updateUniversitiesTable();
+    
+    m_universitiesTable->selectRow(currentRow + 1);
+}
+==> ./src/logic/DistributionManager.cpp <==
+#include "DistributionManager.h"
+#include <algorithm>
+
+DistributionManager::DistributionManager() {
+    m_universities.append(University("ИТМО", 297, 2));
+    m_universities.append(University("ЛЭТИ", 271, 3));
+    m_universities.append(University("СПбГУ", 289, 4));
+    
+    m_applicants.append(Applicant("Иван Иванов", "Казахстан", 300));
+    m_applicants.append(Applicant("Анна Смирнова", "Беларусь", 295));
+    m_applicants.append(Applicant("Пол Кагаме", "Руанда", 285));
+    m_applicants.append(Applicant("Алёна Коптева", "Россия", 260));
+    m_applicants.append(Applicant("Алексей Смирнов", "Беларусь", 299));
+}
+
+
+void DistributionManager::addApplicant(const Applicant& app) {
+    m_applicants.append(app);
+}
+
+void DistributionManager::clearApplicants() {
+    m_applicants.clear();
+}
+
+const QVector<Applicant>& DistributionManager::getApplicants() const {
+    return m_applicants;
+}
+
+const QVector<University>& DistributionManager::getUniversities() const {
+    return m_universities;
+}
+
+QVector<QPair<QString, QString>> DistributionManager::runDistribution() {
+    for (auto& uni : m_universities) {
+        uni.reset();
+    }
+
+    QVector<Applicant> sortedApplicants = m_applicants;
+    std::sort(sortedApplicants.begin(), sortedApplicants.end(), 
+        [](const Applicant& a, const Applicant& b) {
+            return a.getScore() > b.getScore();
+        }
+    );
+
+    QVector<QPair<QString, QString>> results;
+
+    for (const auto& app : sortedApplicants) {
+        bool isEnrolled = false;
+
+        for (auto& uni : m_universities) {
+            if (uni.isPassing(app.getScore()) && uni.hasSpace()) {
+                uni.enrollStudent();
+                results.append({app.getName(), uni.getName()});
+                isEnrolled = true;
+                break;
+            }
+        }
+
+        if (!isEnrolled) {
+            results.append({app.getName(), "Не зачислен"});
+        }
+    }
+
+    return results;
+}
+
+// реализация изменения приоритета кнопками
+void DistributionManager::moveUniversityUp(int index) {
+    if (index > 0 && index < m_universities.size()) {
+        std::swap(m_universities[index], m_universities[index - 1]);
+    }
+}
+
+void DistributionManager::moveUniversityDown(int index) {
+    if (index >= 0 && index < m_universities.size() - 1) {
+        std::swap(m_universities[index], m_universities[index + 1]);
+    }
+}
+
+void DistributionManager::insertUniversity(int index, const University& uni) {
+    // Если приоритет больше, чем всего вузов, ставим в конец
+    if (index > m_universities.size()) {
+        index = m_universities.size();
+    }
+    // Если меньше нуля, ставим в начало
+    if (index < 0) {
+        index = 0;
+    }
+    m_universities.insert(index, uni);
+}
+==> ./src/logic/DistributionManager.h <==
+#pragma once
+
+#include <QVector>
+#include <QPair>
+#include <QString>
+#include "models/Applicant.h"
+#include "models/University.h"
+
+class DistributionManager {
+public:
+    DistributionManager();
+
+    void addApplicant(const Applicant& app);
+    void clearApplicants();
+    const QVector<Applicant>& getApplicants() const;
+    void insertUniversity(int index, const University& uni);
+    const QVector<University>& getUniversities() const;
+
+    // изменение приоритета
+    void moveUniversityUp(int index);
+    void moveUniversityDown(int index);
+
+    QVector<QPair<QString, QString>> runDistribution();
+
+private:
+    QVector<Applicant> m_applicants;
+    QVector<University> m_universities;
+};
+==> ./CMakeLists.txt <==
+cmake_minimum_required(VERSION 3.16)
+
+project(UniDistributor VERSION 1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
+
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
+
+set(PROJECT_SOURCES
+    src/main.cpp
+    
+    src/models/Applicant.cpp
+    src/models/Applicant.h
+    src/models/University.cpp
+    src/models/University.h
+    
+    src/logic/DistributionManager.cpp
+    src/logic/DistributionManager.h
+    
+    src/ui/MainWindow.cpp
+    src/ui/MainWindow.h
+)
+
+add_executable(${PROJECT_NAME} ${PROJECT_SOURCES})
+
+target_link_libraries(${PROJECT_NAME} PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
+
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

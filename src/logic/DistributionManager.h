@@ -11,10 +11,14 @@ public:
     DistributionManager();
 
     void addApplicant(const Applicant& app);
+    void addApplicants(const QVector<Applicant>& apps);
     void clearApplicants();
     const QVector<Applicant>& getApplicants() const;
     void insertUniversity(int index, const University& uni);
     const QVector<University>& getUniversities() const;
+    QVector<Applicant>& getApplicantsMutable();
+    void clearUniversities();
+
 
     // изменение приоритета
     void moveUniversityUp(int index);
