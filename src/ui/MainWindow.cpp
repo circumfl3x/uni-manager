@@ -27,7 +27,6 @@ void MainWindow::setupUi() {
 
     // left
     QVBoxLayout *leftLayout = new QVBoxLayout();
-    // Кнопка выхода
     m_exitButton = new QPushButton("Выход");
     m_exitButton->setStyleSheet("background-color: #F44336; color: white; font-weight: bold; padding: 2px;");
     m_exitButton->setMaximumWidth(100); 
@@ -46,11 +45,13 @@ void MainWindow::setupUi() {
     m_nameEdit = new QLineEdit();
     m_countryEdit = new QLineEdit();
     m_scoreEdit = new QLineEdit();
+    m_preferencesEdit = new QLineEdit();
     m_olympiadCheck = new QCheckBox("Олимпиадник (БВИ)");
     
     formLayout->addRow("ФИО:", m_nameEdit);
     formLayout->addRow("Страна:", m_countryEdit);
     formLayout->addRow("Балл:", m_scoreEdit);
+    formLayout->addRow("Предпочтения вузов:", m_preferencesEdit);  
     formLayout->addRow("", m_olympiadCheck);
 
     m_addButton = new QPushButton("Добавить в список");
@@ -59,10 +60,9 @@ void MainWindow::setupUi() {
 
     leftLayout->addWidget(inputGroup);
 
-
     leftLayout->addWidget(new QLabel("Список абитуриентов:"));
-    m_applicantsTable = new QTableWidget(0, 4);
-    m_applicantsTable->setHorizontalHeaderLabels({"ФИО", "Страна", "Балл", "БВИ"});
+    m_applicantsTable = new QTableWidget(0, 5);
+    m_applicantsTable->setHorizontalHeaderLabels({"ФИО", "Страна", "Балл", "БВИ", "Предпочтения"});
     m_applicantsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_applicantsTable->setEditTriggers(QAbstractItemView::DoubleClicked);
     leftLayout->addWidget(m_applicantsTable);
@@ -123,6 +123,12 @@ void MainWindow::setupUi() {
     prioButtonsLayout->addWidget(m_downButton);
     rightLayout->addLayout(prioButtonsLayout);
 
+    m_algorithmCombo = new QComboBox();
+    m_algorithmCombo->addItem("Жадный алгоритм");
+    m_algorithmCombo->addItem("Гейл-Шепли");
+    rightLayout->addWidget(new QLabel("Алгоритм распределения:"));
+    rightLayout->addWidget(m_algorithmCombo);
+
     m_distributeButton = new QPushButton("РАСПРЕДЕЛИТЬ СТУДЕНТОВ");
     m_distributeButton->setStyleSheet("background-color: #2196F3; color: white; font-weight: bold; padding: 10px; font-size: 14px;");
     rightLayout->addWidget(m_distributeButton);
@@ -157,8 +163,7 @@ void MainWindow::onAddApplicantClicked() {
     QString name = m_nameEdit->text().trimmed();
     QString country = m_countryEdit->text().trimmed();
     QString scoreStr = m_scoreEdit->text().trimmed();
-    bool isOlympiad = m_olympiadCheck->isChecked();
-
+    QString preferencesStr = m_preferencesEdit->text().trimmed();
 
     if (name.isEmpty() || country.isEmpty() || scoreStr.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Заполните все поля");
@@ -167,35 +172,54 @@ void MainWindow::onAddApplicantClicked() {
 
     bool ok;
     int score = scoreStr.toInt(&ok);
-    if (!ok || score < 0 || score > 300) { // макс балл 300
+    if (!ok || score < 0 || score > 300) {
         QMessageBox::warning(this, "Ошибка", "Балл должен быть числом от 0 до 300");
         return;
     }
 
-    m_manager.addApplicant(Applicant(name, country, score));
+    // Парсинг предпочтений
+    QVector<QString> preferences;
+    if (!preferencesStr.isEmpty()) {
+        QStringList parts = preferencesStr.split(',', Qt::SkipEmptyParts);
+        for (const QString& part : parts) {
+            preferences.append(part.trimmed());
+        }
+    }
+
+    Applicant app(name, country, score, false);
+    app.setPreferences(preferences);
+    m_manager.addApplicant(app);
     
     m_nameEdit->clear();
     m_countryEdit->clear();
     m_scoreEdit->clear();
-    m_olympiadCheck->setChecked(false);
+    m_preferencesEdit->clear();
 
     updateApplicantsTable();
 }
 
 void MainWindow::updateApplicantsTable() {
     m_applicantsTable->blockSignals(true);
+    
     const auto& apps = m_manager.getApplicants();
     m_applicantsTable->setRowCount(apps.size());
-    
 
     for (int i = 0; i < apps.size(); ++i) {
         m_applicantsTable->setItem(i, 0, new QTableWidgetItem(apps[i].getName()));
         m_applicantsTable->setItem(i, 1, new QTableWidgetItem(apps[i].getCountry()));
         m_applicantsTable->setItem(i, 2, new QTableWidgetItem(QString::number(apps[i].getScore())));
-        m_applicantsTable->setItem(i, 3, new QTableWidgetItem(apps[i].isOlympiadWinner() ? "Да" : "Нет")); // Добавить
+        m_applicantsTable->setItem(i, 3, new QTableWidgetItem(apps[i].isOlympiadWinner() ? "Да" : "Нет"));
+        
+        QString prefs;
+        if (apps[i].getPreferences().isEmpty()) {
+            prefs = "По общему распределению";
+        } else {
+            prefs = apps[i].getPreferences().join(", ");
+        }
+        m_applicantsTable->setItem(i, 4, new QTableWidgetItem(prefs));
     }
-
-    m_applicantsTable->blockSignals(false); // Разблокируем сигналы
+    
+    m_applicantsTable->blockSignals(false);
 }
 
 void MainWindow::updateUniversitiesTable() {
@@ -223,8 +247,15 @@ void MainWindow::onDistributeClicked() {
         return;
     }
 
-    auto results = m_manager.runDistribution();
+    QVector<QPair<QString, QString>> results;
+    
+    if (m_algorithmCombo->currentIndex() == 0) {
+        results = m_manager.runDistribution(); // Жадный
+    } else {
+        results = m_manager.runGaleShapley(); // Гейл-Шепли
+    }
 
+    m_resultsTable->setRowCount(0); // Очистка перед новым распределением
     m_resultsTable->setRowCount(results.size());
     for (int i = 0; i < results.size(); ++i) {
         m_resultsTable->setItem(i, 0, new QTableWidgetItem(results[i].first));
@@ -248,6 +279,11 @@ void MainWindow::onAddUniversityClicked() {
 
     if (name.isEmpty() || scoreStr.isEmpty() || seatsStr.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Необходимо заполнить все поля");
+        return;
+    }
+
+    if (m_manager.hasUniversity(name)) {
+        QMessageBox::warning(this, "Ошибка", "Университет с таким названием уже существует");
         return;
     }
 
@@ -286,13 +322,11 @@ void MainWindow::onMoveUpClicked() {
     m_manager.moveUniversityUp(currentRow);
     updateUniversitiesTable();
     
-    // Возвращаем выделение на ту же строку, чтобы можно было нажимать дальше
     m_universitiesTable->selectRow(currentRow - 1); 
 }
 
 void MainWindow::onMoveDownClicked() {
     int currentRow = m_universitiesTable->currentRow();
-    // Проверяем, что выбрана не последняя строка и вообще что-то выбрано
     if (currentRow < 0 || currentRow >= m_manager.getUniversities().size() - 1) {
         QMessageBox::information(this, "Внимание", "Выбран вуз с самым низким приоритетом");
         return;
@@ -305,7 +339,7 @@ void MainWindow::onMoveDownClicked() {
 }
 
 void MainWindow::onApplicantCellChanged(int row, int column) {
-    if (column == 3) return; // БВИ редактируется отдельно
+    if (column == 3) return;
     
     auto& apps = m_manager.getApplicantsMutable();
     if (row < 0 || row >= apps.size()) return;

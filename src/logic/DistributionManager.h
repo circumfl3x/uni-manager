@@ -3,6 +3,7 @@
 #include <QVector>
 #include <QPair>
 #include <QString>
+#include <QMap>
 #include "models/Applicant.h"
 #include "models/University.h"
 
@@ -15,6 +16,7 @@ public:
     void clearApplicants();
     const QVector<Applicant>& getApplicants() const;
     void insertUniversity(int index, const University& uni);
+    bool hasUniversity(const QString& name) const;
     const QVector<University>& getUniversities() const;
     QVector<Applicant>& getApplicantsMutable();
     void clearUniversities();
@@ -25,6 +27,7 @@ public:
     void moveUniversityDown(int index);
 
     QVector<QPair<QString, QString>> runDistribution();
+    QVector<QPair<QString, QString>> runGaleShapley();
 
 private:
     QVector<Applicant> m_applicants;

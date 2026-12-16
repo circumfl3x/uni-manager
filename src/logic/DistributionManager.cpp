@@ -1,17 +1,35 @@
 #include "DistributionManager.h"
 #include <algorithm>
 
+
 DistributionManager::DistributionManager() {
     m_universities.append(University("ИТМО", 297, 2));
     m_universities.append(University("ЛЭТИ", 271, 3));
     m_universities.append(University("СПбГУ", 289, 4));
     
-    m_applicants.append(Applicant("Иван Иванов", "Казахстан", 300));
-    m_applicants.append(Applicant("Анна Смирнова", "Беларусь", 295));
-    m_applicants.append(Applicant("Биннадий Аристархович", "Курляндия", 200, true));
-    m_applicants.append(Applicant("Пол Кагаме", "Руанда", 285));
-    m_applicants.append(Applicant("Алёна Коптева", "Россия", 260));
-    m_applicants.append(Applicant("Алексей Смирнов", "Беларусь", 299, true));
+    Applicant ivan("Иван Иванов", "Казахстан", 300);
+    ivan.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(ivan);
+    
+    Applicant anna("Анна Смирнова", "Беларусь", 295);
+    anna.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(anna);
+    
+    Applicant binnadiy("Биннадий Аристархович", "Курляндия", 200, true);
+    binnadiy.setPreferences({"ЛЭТИ", "СПбГУ"});
+    m_applicants.append(binnadiy);
+    
+    Applicant pol("Пол Кагаме", "Руанда", 285);
+    pol.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(pol);
+    
+    Applicant alena("Алёна Коптева", "Россия", 260);
+    alena.setPreferences({"ЛЭТИ", "СПбГУ"});
+    m_applicants.append(alena);
+    
+    Applicant alexey("Алексей Смирнов", "Беларусь", 299, true);
+    alexey.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(alexey);
 }
 
 
@@ -41,6 +59,15 @@ void DistributionManager::addApplicants(const QVector<Applicant>& apps) {
 
 void DistributionManager::clearUniversities() {
     m_universities.clear();
+}
+
+bool DistributionManager::hasUniversity(const QString& name) const {
+    for (const auto& uni : m_universities) {
+        if (uni.getName() == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QVector<QPair<QString, QString>> DistributionManager::runDistribution() {
@@ -111,6 +138,129 @@ QVector<QPair<QString, QString>> DistributionManager::runDistribution() {
 
     return results;
 }
+
+QVector<QPair<QString, QString>> DistributionManager::runGaleShapley() {
+    // Сброс счетчиков
+    for (auto& uni : m_universities) {
+        uni.reset();
+    }
+
+    // Структуры для отслеживания состояния
+    QMap<QString, int> uniEnrolled; // Название вуза -> количество зачисленных
+    for (const auto& uni : m_universities) {
+        uniEnrolled[uni.getName()] = 0;
+    }
+
+    // Для каждого вуза храним список зачисленных (по убыванию балла)
+    QMap<QString, QVector<QPair<int, QString>>> uniStudents; // Название -> [(балл, ФИО)]
+
+    // Индексы предложений для каждого студента
+    QMap<QString, int> proposalIndex; // ФИО -> индекс следующего вуза в списке предпочтений
+    for (const auto& app : m_applicants) {
+        proposalIndex[app.getName()] = 0;
+    }
+
+    // Очередь свободных студентов
+    QVector<QString> freeApplicants;
+    for (const auto& app : m_applicants) {
+        freeApplicants.append(app.getName());
+    }
+
+    // Алгоритм Гейла-Шепли
+    while (!freeApplicants.isEmpty()) {
+        QString applicantName = freeApplicants.first();
+        freeApplicants.removeFirst();
+
+        // Найти абитуриента по имени
+        Applicant* applicant = nullptr;
+        for (auto& app : m_applicants) {
+            if (app.getName() == applicantName) {
+                applicant = &app;
+                break;
+            }
+        }
+
+        if (!applicant) continue;
+
+        // Если все предпочтения исчерпаны
+        if (proposalIndex[applicantName] >= applicant->getPreferences().size()) {
+            continue; // Студент не зачислен
+        }
+
+        // Следующий вуз в списке предпочтений
+        QString uniName = applicant->getPreferences()[proposalIndex[applicantName]];
+        proposalIndex[applicantName]++;
+
+        // Найти университет
+        University* university = nullptr;
+        for (auto& uni : m_universities) {
+            if (uni.getName() == uniName) {
+                university = &uni;
+                break;
+            }
+        }
+
+        if (!university) continue; // Вуз не найден
+
+        // Проверка условий
+        bool hasSpace = uniEnrolled[uniName] < university->getSeats();
+        bool isPassing = university->isPassing(applicant->getScore());
+
+        if (hasSpace && isPassing) {
+            // Вуз принимает студента
+            uniEnrolled[uniName]++;
+            uniStudents[uniName].append({applicant->getScore(), applicantName});
+            // Сортируем по убыванию балла
+            std::sort(uniStudents[uniName].begin(), uniStudents[uniName].end(),
+                [](const QPair<int, QString>& a, const QPair<int, QString>& b) {
+                    return a.first > b.first;
+                });
+        } else if (isPassing) {
+            // Вуз заполнен, но студент проходит по баллу
+            // Проверяем, есть ли студент с меньшим баллом
+            auto& students = uniStudents[uniName];
+            if (!students.isEmpty() && students.last().first < applicant->getScore()) {
+                // Отчисляем студента с наименьшим баллом
+                QString rejectedName = students.last().second;
+                students.removeLast();
+                uniEnrolled[uniName]--;
+
+                // Добавляем текущего студента
+                students.append({applicant->getScore(), applicantName});
+                std::sort(students.begin(), students.end(),
+                    [](const QPair<int, QString>& a, const QPair<int, QString>& b) {
+                        return a.first > b.first;
+                    });
+
+                // Отчисленный студент становится свободным
+                freeApplicants.append(rejectedName);
+            } else {
+                // Текущий студент не проходит, становится свободным
+                freeApplicants.append(applicantName);
+            }
+        } else {
+            // Студент не проходит по баллу
+            freeApplicants.append(applicantName);
+        }
+    }
+
+// Формируем результаты
+QVector<QPair<QString, QString>> results;
+QMap<QString, bool> enrolled;
+
+for (auto it = uniStudents.constBegin(); it != uniStudents.constEnd(); ++it) {
+    QString uniName = it.key();
+    const auto& students = it.value();
+    
+    for (const auto& student : students) {
+        results.append({student.second, uniName});
+        enrolled[student.second] = true;
+    }
+}
+
+    return results;
+}
+
 // реализация изменения приоритета кнопками
 void DistributionManager::moveUniversityUp(int index) {
     if (index > 0 && index < m_universities.size()) {

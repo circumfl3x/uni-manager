@@ -146,6 +146,14 @@ QVector<University> CsvManager::importUniversities(const QString& filePath, QStr
             return QVector<University>();
         }
 
+        // Проверка на дубликат внутри файла
+        for (const auto& existing : universities) {
+            if (existing.getName() == parts[0]) {
+                errorMsg = QString("Ошибка в строке %1: дубликат вуза '%2'").arg(lineNum).arg(parts[0]);
+                return QVector<University>();
+            }
+        }
+
         bool okScore, okSeats;
         int score = parts[1].toInt(&okScore);
         int seats = parts[2].toInt(&okSeats);
@@ -188,6 +196,7 @@ public:
 
 #include "DataGenerator.h"
 #include <QRandomGenerator>
+#include <random>
 
 QVector<Applicant> DataGenerator::generate(int count) {
     QVector<Applicant> generated;
@@ -200,6 +209,7 @@ QVector<Applicant> DataGenerator::generate(int count) {
                              "Петров", "Соколов", "Михайлов", "Новиков", "Федоров"};
     QStringList countries = {"Казахстан", "Беларусь", "Руанда", "Россия", 
                              "Китай", "Индия", "Бразилия", "Египет", "Турция"};
+    QStringList universities = {"ЛЭТИ", "СПбГУ", "ИТМО"};
 
     for (int i = 0; i < count; ++i) {
         QString name = firstNames[QRandomGenerator::global()->bounded(firstNames.size())] + " " +
@@ -208,7 +218,15 @@ QVector<Applicant> DataGenerator::generate(int count) {
         int score = QRandomGenerator::global()->bounded(150, 301);
         bool isOlympiad = QRandomGenerator::global()->bounded(100) < 10;
 
-        generated.append(Applicant(name, country, score, isOlympiad));
+        Applicant app(name, country, score, isOlympiad);
+        
+        int prefCount = QRandomGenerator::global()->bounded(1, 4);
+        QVector<QString> shuffled = universities;
+        std::shuffle(shuffled.begin(), shuffled.end(), *QRandomGenerator::global());
+        QVector<QString> prefs(shuffled.begin(), shuffled.begin() + prefCount);
+        app.setPreferences(prefs);
+
+        generated.append(app);
     }
 
     return generated;
@@ -235,17 +253,35 @@ public:
 #include "DistributionManager.h"
 #include <algorithm>
 
+
 DistributionManager::DistributionManager() {
     m_universities.append(University("ИТМО", 297, 2));
     m_universities.append(University("ЛЭТИ", 271, 3));
     m_universities.append(University("СПбГУ", 289, 4));
     
-    m_applicants.append(Applicant("Иван Иванов", "Казахстан", 300));
-    m_applicants.append(Applicant("Анна Смирнова", "Беларусь", 295));
-    m_applicants.append(Applicant("Биннадий Аристархович", "Курляндия", 200, true));
-    m_applicants.append(Applicant("Пол Кагаме", "Руанда", 285));
-    m_applicants.append(Applicant("Алёна Коптева", "Россия", 260));
-    m_applicants.append(Applicant("Алексей Смирнов", "Беларусь", 299, true));
+    Applicant ivan("Иван Иванов", "Казахстан", 300);
+    ivan.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(ivan);
+    
+    Applicant anna("Анна Смирнова", "Беларусь", 295);
+    anna.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(anna);
+    
+    Applicant binnadiy("Биннадий Аристархович", "Курляндия", 200, true);
+    binnadiy.setPreferences({"ЛЭТИ", "СПбГУ"});
+    m_applicants.append(binnadiy);
+    
+    Applicant pol("Пол Кагаме", "Руанда", 285);
+    pol.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(pol);
+    
+    Applicant alena("Алёна Коптева", "Россия", 260);
+    alena.setPreferences({"ЛЭТИ", "СПбГУ"});
+    m_applicants.append(alena);
+    
+    Applicant alexey("Алексей Смирнов", "Беларусь", 299, true);
+    alexey.setPreferences({"СПбГУ", "ЛЭТИ"});
+    m_applicants.append(alexey);
 }
 
 
@@ -275,6 +311,15 @@ void DistributionManager::addApplicants(const QVector<Applicant>& apps) {
 
 void DistributionManager::clearUniversities() {
     m_universities.clear();
+}
+
+bool DistributionManager::hasUniversity(const QString& name) const {
+    for (const auto& uni : m_universities) {
+        if (uni.getName() == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QVector<QPair<QString, QString>> DistributionManager::runDistribution() {
@@ -345,6 +390,129 @@ QVector<QPair<QString, QString>> DistributionManager::runDistribution() {
 
     return results;
 }
+
+QVector<QPair<QString, QString>> DistributionManager::runGaleShapley() {
+    // Сброс счетчиков
+    for (auto& uni : m_universities) {
+        uni.reset();
+    }
+
+    // Структуры для отслеживания состояния
+    QMap<QString, int> uniEnrolled; // Название вуза -> количество зачисленных
+    for (const auto& uni : m_universities) {
+        uniEnrolled[uni.getName()] = 0;
+    }
+
+    // Для каждого вуза храним список зачисленных (по убыванию балла)
+    QMap<QString, QVector<QPair<int, QString>>> uniStudents; // Название -> [(балл, ФИО)]
+
+    // Индексы предложений для каждого студента
+    QMap<QString, int> proposalIndex; // ФИО -> индекс следующего вуза в списке предпочтений
+    for (const auto& app : m_applicants) {
+        proposalIndex[app.getName()] = 0;
+    }
+
+    // Очередь свободных студентов
+    QVector<QString> freeApplicants;
+    for (const auto& app : m_applicants) {
+        freeApplicants.append(app.getName());
+    }
+
+    // Алгоритм Гейла-Шепли
+    while (!freeApplicants.isEmpty()) {
+        QString applicantName = freeApplicants.first();
+        freeApplicants.removeFirst();
+
+        // Найти абитуриента по имени
+        Applicant* applicant = nullptr;
+        for (auto& app : m_applicants) {
+            if (app.getName() == applicantName) {
+                applicant = &app;
+                break;
+            }
+        }
+
+        if (!applicant) continue;
+
+        // Если все предпочтения исчерпаны
+        if (proposalIndex[applicantName] >= applicant->getPreferences().size()) {
+            continue; // Студент не зачислен
+        }
+
+        // Следующий вуз в списке предпочтений
+        QString uniName = applicant->getPreferences()[proposalIndex[applicantName]];
+        proposalIndex[applicantName]++;
+
+        // Найти университет
+        University* university = nullptr;
+        for (auto& uni : m_universities) {
+            if (uni.getName() == uniName) {
+                university = &uni;
+                break;
+            }
+        }
+
+        if (!university) continue; // Вуз не найден
+
+        // Проверка условий
+        bool hasSpace = uniEnrolled[uniName] < university->getSeats();
+        bool isPassing = university->isPassing(applicant->getScore());
+
+        if (hasSpace && isPassing) {
+            // Вуз принимает студента
+            uniEnrolled[uniName]++;
+            uniStudents[uniName].append({applicant->getScore(), applicantName});
+            // Сортируем по убыванию балла
+            std::sort(uniStudents[uniName].begin(), uniStudents[uniName].end(),
+                [](const QPair<int, QString>& a, const QPair<int, QString>& b) {
+                    return a.first > b.first;
+                });
+        } else if (isPassing) {
+            // Вуз заполнен, но студент проходит по баллу
+            // Проверяем, есть ли студент с меньшим баллом
+            auto& students = uniStudents[uniName];
+            if (!students.isEmpty() && students.last().first < applicant->getScore()) {
+                // Отчисляем студента с наименьшим баллом
+                QString rejectedName = students.last().second;
+                students.removeLast();
+                uniEnrolled[uniName]--;
+
+                // Добавляем текущего студента
+                students.append({applicant->getScore(), applicantName});
+                std::sort(students.begin(), students.end(),
+                    [](const QPair<int, QString>& a, const QPair<int, QString>& b) {
+                        return a.first > b.first;
+                    });
+
+                // Отчисленный студент становится свободным
+                freeApplicants.append(rejectedName);
+            } else {
+                // Текущий студент не проходит, становится свободным
+                freeApplicants.append(applicantName);
+            }
+        } else {
+            // Студент не проходит по баллу
+            freeApplicants.append(applicantName);
+        }
+    }
+
+// Формируем результаты
+QVector<QPair<QString, QString>> results;
+QMap<QString, bool> enrolled;
+
+for (auto it = uniStudents.constBegin(); it != uniStudents.constEnd(); ++it) {
+    QString uniName = it.key();
+    const auto& students = it.value();
+    
+    for (const auto& student : students) {
+        results.append({student.second, uniName});
+        enrolled[student.second] = true;
+    }
+}
+
+    return results;
+}
+
 // реализация изменения приоритета кнопками
 void DistributionManager::moveUniversityUp(int index) {
     if (index > 0 && index < m_universities.size()) {
@@ -379,6 +547,7 @@ void DistributionManager::insertUniversity(int index, const University& uni) {
 #include <QVector>
 #include <QPair>
 #include <QString>
+#include <QMap>
 #include "models/Applicant.h"
 #include "models/University.h"
 
@@ -391,6 +560,7 @@ public:
     void clearApplicants();
     const QVector<Applicant>& getApplicants() const;
     void insertUniversity(int index, const University& uni);
+    bool hasUniversity(const QString& name) const;
     const QVector<University>& getUniversities() const;
     QVector<Applicant>& getApplicantsMutable();
     void clearUniversities();
@@ -401,6 +571,7 @@ public:
     void moveUniversityDown(int index);
 
     QVector<QPair<QString, QString>> runDistribution();
+    QVector<QPair<QString, QString>> runGaleShapley();
 
 private:
     QVector<Applicant> m_applicants;
@@ -469,6 +640,14 @@ void Applicant::setOlympiadWinner(bool value) {
     m_isOlympiadWinner = value;
 }
 
+void Applicant::setPreferences(const QVector<QString>& preferences) {
+    m_preferences = preferences;
+}
+
+const QVector<QString>& Applicant::getPreferences() const {
+    return m_preferences;
+}
+
 
 
 Файл: src/models/Applicant.h
@@ -476,6 +655,7 @@ void Applicant::setOlympiadWinner(bool value) {
 #pragma once
 
 #include <QString>
+#include <QVector>
 
 class Applicant {
 public:
@@ -488,17 +668,22 @@ public:
     QString getCountry() const;
     int getScore() const;
     bool isOlympiadWinner() const;
+    const QVector<QString>& getPreferences() const;
+
 
     void setName(const QString& name);
     void setCountry(const QString& country);
     void setScore(int score);
     void setOlympiadWinner(bool value);
+    void setPreferences(const QVector<QString>& preferences);
+
 
 private:
     QString m_name;
     QString m_country;
     int m_score = 0;
-    bool m_isOlympiadWinner = false; 
+    bool m_isOlympiadWinner = false;
+    QVector<QString> m_preferences; // Список названий вузов в порядке приоритета 
 };
 
 
@@ -610,7 +795,6 @@ void MainWindow::setupUi() {
 
     // left
     QVBoxLayout *leftLayout = new QVBoxLayout();
-    // Кнопка выхода
     m_exitButton = new QPushButton("Выход");
     m_exitButton->setStyleSheet("background-color: #F44336; color: white; font-weight: bold; padding: 2px;");
     m_exitButton->setMaximumWidth(100); 
@@ -629,11 +813,13 @@ void MainWindow::setupUi() {
     m_nameEdit = new QLineEdit();
     m_countryEdit = new QLineEdit();
     m_scoreEdit = new QLineEdit();
+    m_preferencesEdit = new QLineEdit();
     m_olympiadCheck = new QCheckBox("Олимпиадник (БВИ)");
     
     formLayout->addRow("ФИО:", m_nameEdit);
     formLayout->addRow("Страна:", m_countryEdit);
     formLayout->addRow("Балл:", m_scoreEdit);
+    formLayout->addRow("Предпочтения вузов:", m_preferencesEdit);  
     formLayout->addRow("", m_olympiadCheck);
 
     m_addButton = new QPushButton("Добавить в список");
@@ -642,10 +828,9 @@ void MainWindow::setupUi() {
 
     leftLayout->addWidget(inputGroup);
 
-
     leftLayout->addWidget(new QLabel("Список абитуриентов:"));
-    m_applicantsTable = new QTableWidget(0, 4);
-    m_applicantsTable->setHorizontalHeaderLabels({"ФИО", "Страна", "Балл", "БВИ"});
+    m_applicantsTable = new QTableWidget(0, 5);
+    m_applicantsTable->setHorizontalHeaderLabels({"ФИО", "Страна", "Балл", "БВИ", "Предпочтения"});
     m_applicantsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_applicantsTable->setEditTriggers(QAbstractItemView::DoubleClicked);
     leftLayout->addWidget(m_applicantsTable);
@@ -706,6 +891,12 @@ void MainWindow::setupUi() {
     prioButtonsLayout->addWidget(m_downButton);
     rightLayout->addLayout(prioButtonsLayout);
 
+    m_algorithmCombo = new QComboBox();
+    m_algorithmCombo->addItem("Жадный алгоритм");
+    m_algorithmCombo->addItem("Гейл-Шепли");
+    rightLayout->addWidget(new QLabel("Алгоритм распределения:"));
+    rightLayout->addWidget(m_algorithmCombo);
+
     m_distributeButton = new QPushButton("РАСПРЕДЕЛИТЬ СТУДЕНТОВ");
     m_distributeButton->setStyleSheet("background-color: #2196F3; color: white; font-weight: bold; padding: 10px; font-size: 14px;");
     rightLayout->addWidget(m_distributeButton);
@@ -740,8 +931,7 @@ void MainWindow::onAddApplicantClicked() {
     QString name = m_nameEdit->text().trimmed();
     QString country = m_countryEdit->text().trimmed();
     QString scoreStr = m_scoreEdit->text().trimmed();
-    bool isOlympiad = m_olympiadCheck->isChecked();
-
+    QString preferencesStr = m_preferencesEdit->text().trimmed();
 
     if (name.isEmpty() || country.isEmpty() || scoreStr.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Заполните все поля");
@@ -750,35 +940,54 @@ void MainWindow::onAddApplicantClicked() {
 
     bool ok;
     int score = scoreStr.toInt(&ok);
-    if (!ok || score < 0 || score > 300) { // макс балл 300
+    if (!ok || score < 0 || score > 300) {
         QMessageBox::warning(this, "Ошибка", "Балл должен быть числом от 0 до 300");
         return;
     }
 
-    m_manager.addApplicant(Applicant(name, country, score));
+    // Парсинг предпочтений
+    QVector<QString> preferences;
+    if (!preferencesStr.isEmpty()) {
+        QStringList parts = preferencesStr.split(',', Qt::SkipEmptyParts);
+        for (const QString& part : parts) {
+            preferences.append(part.trimmed());
+        }
+    }
+
+    Applicant app(name, country, score, false);
+    app.setPreferences(preferences);
+    m_manager.addApplicant(app);
     
     m_nameEdit->clear();
     m_countryEdit->clear();
     m_scoreEdit->clear();
-    m_olympiadCheck->setChecked(false);
+    m_preferencesEdit->clear();
 
     updateApplicantsTable();
 }
 
 void MainWindow::updateApplicantsTable() {
     m_applicantsTable->blockSignals(true);
+    
     const auto& apps = m_manager.getApplicants();
     m_applicantsTable->setRowCount(apps.size());
-    
 
     for (int i = 0; i < apps.size(); ++i) {
         m_applicantsTable->setItem(i, 0, new QTableWidgetItem(apps[i].getName()));
         m_applicantsTable->setItem(i, 1, new QTableWidgetItem(apps[i].getCountry()));
         m_applicantsTable->setItem(i, 2, new QTableWidgetItem(QString::number(apps[i].getScore())));
-        m_applicantsTable->setItem(i, 3, new QTableWidgetItem(apps[i].isOlympiadWinner() ? "Да" : "Нет")); // Добавить
+        m_applicantsTable->setItem(i, 3, new QTableWidgetItem(apps[i].isOlympiadWinner() ? "Да" : "Нет"));
+        
+        QString prefs;
+        if (apps[i].getPreferences().isEmpty()) {
+            prefs = "По общему распределению";
+        } else {
+            prefs = apps[i].getPreferences().join(", ");
+        }
+        m_applicantsTable->setItem(i, 4, new QTableWidgetItem(prefs));
     }
-
-    m_applicantsTable->blockSignals(false); // Разблокируем сигналы
+    
+    m_applicantsTable->blockSignals(false);
 }
 
 void MainWindow::updateUniversitiesTable() {
@@ -806,8 +1015,15 @@ void MainWindow::onDistributeClicked() {
         return;
     }
 
-    auto results = m_manager.runDistribution();
+    QVector<QPair<QString, QString>> results;
+    
+    if (m_algorithmCombo->currentIndex() == 0) {
+        results = m_manager.runDistribution(); // Жадный
+    } else {
+        results = m_manager.runGaleShapley(); // Гейл-Шепли
+    }
 
+    m_resultsTable->setRowCount(0); // Очистка перед новым распределением
     m_resultsTable->setRowCount(results.size());
     for (int i = 0; i < results.size(); ++i) {
         m_resultsTable->setItem(i, 0, new QTableWidgetItem(results[i].first));
@@ -831,6 +1047,11 @@ void MainWindow::onAddUniversityClicked() {
 
     if (name.isEmpty() || scoreStr.isEmpty() || seatsStr.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Необходимо заполнить все поля");
+        return;
+    }
+
+    if (m_manager.hasUniversity(name)) {
+        QMessageBox::warning(this, "Ошибка", "Университет с таким названием уже существует");
         return;
     }
 
@@ -869,13 +1090,11 @@ void MainWindow::onMoveUpClicked() {
     m_manager.moveUniversityUp(currentRow);
     updateUniversitiesTable();
     
-    // Возвращаем выделение на ту же строку, чтобы можно было нажимать дальше
     m_universitiesTable->selectRow(currentRow - 1); 
 }
 
 void MainWindow::onMoveDownClicked() {
     int currentRow = m_universitiesTable->currentRow();
-    // Проверяем, что выбрана не последняя строка и вообще что-то выбрано
     if (currentRow < 0 || currentRow >= m_manager.getUniversities().size() - 1) {
         QMessageBox::information(this, "Внимание", "Выбран вуз с самым низким приоритетом");
         return;
@@ -888,7 +1107,7 @@ void MainWindow::onMoveDownClicked() {
 }
 
 void MainWindow::onApplicantCellChanged(int row, int column) {
-    if (column == 3) return; // БВИ редактируется отдельно
+    if (column == 3) return;
     
     auto& apps = m_manager.getApplicantsMutable();
     if (row < 0 || row >= apps.size()) return;
@@ -1011,6 +1230,7 @@ void MainWindow::onExitClicked() {
 #include "logic/DistributionManager.h"
 #include <QSpinBox>
 #include <QCheckBox>
+#include <QComboBox>
 
 class MainWindow : public QMainWindow {
     Q_OBJECT 
@@ -1047,7 +1267,9 @@ private:
     QLineEdit *m_nameEdit;
     QLineEdit *m_countryEdit;
     QLineEdit *m_scoreEdit;
+    QLineEdit *m_preferencesEdit;
     QCheckBox *m_olympiadCheck;
+    QComboBox *m_algorithmCombo;
 
     QPushButton *m_exitButton;
     

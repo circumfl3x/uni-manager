@@ -35,3 +35,11 @@ void Applicant::setScore(int score) {
 void Applicant::setOlympiadWinner(bool value) {
     m_isOlympiadWinner = value;
 }
+
+void Applicant::setPreferences(const QVector<QString>& preferences) {
+    m_preferences = preferences;
+}
+
+const QVector<QString>& Applicant::getPreferences() const {
+    return m_preferences;
+}

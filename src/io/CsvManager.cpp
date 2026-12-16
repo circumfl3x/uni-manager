@@ -98,6 +98,14 @@ QVector<University> CsvManager::importUniversities(const QString& filePath, QStr
             return QVector<University>();
         }
 
+        // Проверка на дубликат внутри файла
+        for (const auto& existing : universities) {
+            if (existing.getName() == parts[0]) {
+                errorMsg = QString("Ошибка в строке %1: дубликат вуза '%2'").arg(lineNum).arg(parts[0]);
+                return QVector<University>();
+            }
+        }
+
         bool okScore, okSeats;
         int score = parts[1].toInt(&okScore);
         int seats = parts[2].toInt(&okSeats);

@@ -1,5 +1,6 @@
 #include "DataGenerator.h"
 #include <QRandomGenerator>
+#include <random>
 
 QVector<Applicant> DataGenerator::generate(int count) {
     QVector<Applicant> generated;
@@ -12,6 +13,7 @@ QVector<Applicant> DataGenerator::generate(int count) {
                              "Петров", "Соколов", "Михайлов", "Новиков", "Федоров"};
     QStringList countries = {"Казахстан", "Беларусь", "Руанда", "Россия", 
                              "Китай", "Индия", "Бразилия", "Египет", "Турция"};
+    QStringList universities = {"ЛЭТИ", "СПбГУ", "ИТМО"};
 
     for (int i = 0; i < count; ++i) {
         QString name = firstNames[QRandomGenerator::global()->bounded(firstNames.size())] + " " +
@@ -20,7 +22,15 @@ QVector<Applicant> DataGenerator::generate(int count) {
         int score = QRandomGenerator::global()->bounded(150, 301);
         bool isOlympiad = QRandomGenerator::global()->bounded(100) < 10;
 
-        generated.append(Applicant(name, country, score, isOlympiad));
+        Applicant app(name, country, score, isOlympiad);
+        
+        int prefCount = QRandomGenerator::global()->bounded(1, 4);
+        QVector<QString> shuffled = universities;
+        std::shuffle(shuffled.begin(), shuffled.end(), *QRandomGenerator::global());
+        QVector<QString> prefs(shuffled.begin(), shuffled.begin() + prefCount);
+        app.setPreferences(prefs);
+
+        generated.append(app);
     }
 
     return generated;

@@ -8,6 +8,7 @@
 #include "logic/DistributionManager.h"
 #include <QSpinBox>
 #include <QCheckBox>
+#include <QComboBox>
 
 class MainWindow : public QMainWindow {
     Q_OBJECT 
@@ -44,7 +45,9 @@ private:
     QLineEdit *m_nameEdit;
     QLineEdit *m_countryEdit;
     QLineEdit *m_scoreEdit;
+    QLineEdit *m_preferencesEdit;
     QCheckBox *m_olympiadCheck;
+    QComboBox *m_algorithmCombo;
 
     QPushButton *m_exitButton;
     
